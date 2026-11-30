@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin Panel · BASTION</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="icon.svg"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="site.css">
+<style>
+body { overflow: hidden; }
+.shell { display: grid; grid-template-columns: 230px 1fr; height: 100vh; }
+.side { background: var(--deep); border-right: 1px solid #1c222c; padding: 20px 12px; display: flex; flex-direction: column; gap: 2px; }
+.side .wordmark { margin: 0 10px 4px; }
+.side .sub { margin: 0 10px 20px; color: var(--ash-2); font-size: 12px; }
+.side button { text-align: left; padding: 10px 12px; border-radius: 10px; color: var(--ash); font-weight: 600; background: none; border: 0; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+.side button:hover { color: var(--chalk); background: #161b22; }
+.side button.on { color: var(--chalk); background: var(--iron); box-shadow: inset 3px 0 0 var(--brass); }
+.side .n { background: var(--ember); color: #fff; border-radius: 10px; font-size: 11px; padding: 1px 7px; }
+.main { overflow: auto; padding: 30px 34px 60px; }
+.head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--seam); border: 1px solid var(--seam); border-radius: 18px; overflow: hidden; margin-bottom: 18px; }
+.kpis div { background: var(--iron); padding: 18px; }
+.kpis b { font-family: var(--display); font-size: 34px; font-weight: 800; display: block; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.kpis span { color: var(--ash); font-size: 13px; }
+.bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.bar input, .bar select { width: auto; min-width: 200px; height: 36px; }
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--ash); }
+.g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.hbar { height: 8px; background: var(--iron-3); border-radius: 6px; overflow: hidden; } .hbar i { display: block; height: 100%; background: var(--ember); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div class="scrim" id="scrim"><div class="modal" id="modal"></div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script><script src="common.js"></script>
+<script>
+const TABS = [['overview', 'Overview'], ['orders', 'Orders'], ['licenses', 'Licenses'], ['devices', 'Installed PCs'], ['detections', 'Threat Map'], ['signatures', 'Signatures'], ['plans', 'Plans & Prices'], ['settings', 'Settings']];
+let tab = 'overview', pendingCount = 0;
+const modal = (h) => { $('#modal').innerHTML = h; $('#scrim').classList.add('on'); };
+const close = () => $('#scrim').classList.remove('on');
+$('#scrim').onmousedown = (e) => { if (e.target.id === 'scrim') close(); };
+const ok = (r) => { if (r.error) { toast(esc(r.error.message), 'bad'); return false; } return true; };
+
+function login() {
+  $('#root').innerHTML = `<div class="wrap"><div class="panel" style="max-width:420px;margin:12vh auto"><span class="wordmark">BAST<span class="tower"></span>ON</span><h2 style="margin:16px 0 4px">Admin Panel</h2><p class="muted small" style="margin-bottom:16px">Sign in with the NEXORA admin email.</p>
+    <div class="grid"><label>Email<input type="email" id="em"></label><label>Password<input type="password" id="pw"></label><button class="btn brass" id="go">Sign In</button></div></div></div>`;
+  $('#go').onclick = async () => { const r = await sb.auth.signInWithPassword({ email: $('#em').value.trim(), password: $('#pw').value }); if (ok(r)) boot(); };
+  $('#pw').onkeydown = (e) => e.key === 'Enter' && $('#go').click();
+}
+async function boot() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return login();
+  const { data: isAdmin } = await sb.rpc('av_is_admin');
+  if (!isAdmin) { $('#root').innerHTML = `<div class="wrap"><div class="panel" style="max-width:460px;margin:12vh auto"><h2>No admin access</h2><p class="muted" style="margin:8px 0 16px">${esc(session.user.email)} is not on the BASTION admin list.</p><button class="btn" id="so">Sign Out</button></div></div>`; $('#so').onclick = async () => { await sb.auth.signOut(); login(); }; return; }
+  $('#root').innerHTML = `<div class="shell"><aside class="side"><span class="wordmark">BAST<span class="tower"></span>ON</span><div class="sub">Admin Panel</div><div id="tabs"></div><div style="margin-top:auto"><p class="small muted" style="margin:0 10px 8px">${esc(session.user.email)}</p><button id="so">Sign Out</button></div></aside><main class="main" id="main"></main></div>`;
+  $('#so').onclick = async () => { await sb.auth.signOut(); login(); };
+  go(tab);
+}
+async function navs() {
+  const { count } = await sb.from('av_orders').select('id', { count: 'exact', head: true }).eq('status', 'pending').eq('gateway', 'manual');
+  pendingCount = count || 0;
+  $('#tabs').innerHTML = TABS.map(([id, n]) => `<button data-t="${id}" class="${tab === id ? 'on' : ''}">${n}${id === 'orders' && pendingCount ? `<span class="n">${pendingCount}</span>` : ''}</button>`).join('');
+  $$('[data-t]').forEach((b) => b.onclick = () => go(b.dataset.t));
+}
+function go(t) { tab = t; navs(); $('#main').innerHTML = '<p class="muted">Loading…</p>'; V[t](); }
+const V = {};
+
+V.overview = async () => {
+  const [{ data: k }, { data: orders }, { data: det }] = await Promise.all([
+    sb.from('av_dashboard').select('*').single(),
+    sb.from('av_orders').select('*').order('created_at', { ascending: false }).limit(8),
+    sb.from('av_detections').select('name').gte('created_at', new Date(Date.now() - 7 * 864e5).toISOString()).limit(5000),
+  ]);
+  const top = Object.entries((det || []).reduce((a, d) => (a[d.name] = (a[d.name] || 0) + 1, a), {})).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const max = top[0]?.[1] || 1;
+  $('#main').innerHTML = `<div class="head"><div><h2>Overview</h2><p class="muted">Live numbers from every BASTION install.</p></div><button class="btn brass" id="newLic">Create License</button></div>
+  <div class="kpis"><div><b>${num(k?.installs)}</b><span>Installed PCs</span></div><div><b>${num(k?.active_today)}</b><span>Online in last 24 hours</span></div><div><b>${num(k?.paying)}</b><span>Paid licenses active</span></div><div><b>${num(k?.trials)}</b><span>Trials running</span></div>
+    <div><b>$${Number(k?.revenue_usd_month || 0).toFixed(2)}</b><span>USD revenue this month</span></div><div><b>Rs ${num(k?.revenue_pkr_month)}</b><span>PKR revenue this month</span></div><div><b>${num(k?.detections_week)}</b><span>Threats caught this week</span></div><div><b>${num(k?.signatures)}</b><span>Cloud signatures</span></div></div>
+  ${k?.pending_manual ? `<div class="panel" style="border-color:rgba(120,190,255,.32);background:rgba(61,123,255,.14);margin-bottom:16px;display:flex;justify-content:space-between;align-items:center"><b style="color:#39e1f0">${k.pending_manual} JazzCash / Easypaisa payment${k.pending_manual > 1 ? 's' : ''} waiting for approval</b><button class="btn sm brass" id="toOrders">Review Now</button></div>` : ''}
+  <div class="g2"><div class="panel"><h3 style="margin-bottom:8px">Latest Orders</h3>${orderTable(orders || [], false)}</div>
+  <div class="panel"><h3 style="margin-bottom:12px">Top Threats This Week</h3>${top.length ? top.map(([n, c]) => `<div style="margin-bottom:12px"><div style="display:flex;justify-content:space-between" class="small"><b>${esc(n)}</b><span class="muted">${c}</span></div><div class="hbar"><i style="width:${c / max * 100}%"></i></div></div>`).join('') : '<p class="muted">No detections reported yet.</p>'}</div></div>`;
+  $('#newLic').onclick = createLicense;
+  $('#toOrders')?.addEventListener('click', () => go('orders'));
+  bindOrders();
+};
+
+function orderTable(rows, actions = true) {
+  if (!rows.length) return '<p class="muted">No orders.</p>';
+  return `<table class="t"><thead><tr><th>Date</th><th>Plan</th><th>Customer</th><th>Method</th><th>Status</th><th class="r">Amount</th>${actions ? '<th></th>' : ''}</tr></thead><tbody>${rows.map((o) => `<tr><td>${ftime(o.created_at)}</td><td>${esc(o.plan)}</td><td>${esc(o.email || (o.machine_id ? 'App, ' + o.machine_id.slice(0, 8) : '—'))}</td><td>${GATEWAY[o.gateway] || o.gateway}${o.tid ? `<div class="mono">TID ${esc(o.tid)}</div>` : ''}</td><td>${{ paid: '<span class="chip green">Paid</span>', pending: '<span class="chip amber">Pending</span>', rejected: '<span class="chip red">Rejected</span>', expired: '<span class="chip">Cancelled</span>' }[o.status]}</td><td class="r"><b>${money(o.amount, o.currency)}</b></td>${actions ? `<td class="r" style="white-space:nowrap">${o.status === 'pending' && o.gateway === 'manual' ? `<button class="btn sm brass" data-ap="${o.id}">Approve</button> <button class="btn sm danger" data-rj="${o.id}">Reject</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table>`;
+}
+function bindOrders() {
+  $$('[data-ap]').forEach((b) => b.onclick = async () => { const r = await sb.rpc('av_admin_approve', { p_order: b.dataset.ap }); if (ok(r)) { toast(`Approved. Key ${esc(r.data.key)} is live and the customer's PC activates by itself.`, 'good'); go(tab); } });
+  $$('[data-rj]').forEach((b) => b.onclick = async () => { if (!confirm('Reject this payment?')) return; if (ok(await sb.from('av_orders').update({ status: 'rejected' }).eq('id', b.dataset.rj))) go(tab); });
+}
+V.orders = async () => {
+  const f = V.orders.f || 'all';
+  let q = sb.from('av_orders').select('*').order('created_at', { ascending: false }).limit(300);
+  if (f !== 'all') q = q.eq('status', f);
+  const { data } = await q;
+  $('#main').innerHTML = `<div class="head"><div><h2>Orders</h2><p class="muted">Card and USDT orders turn into licenses automatically. Approve JazzCash and Easypaisa after you check the transaction ID.</p></div>
+    <div class="bar"><select id="f">${['all', 'pending', 'paid', 'rejected', 'expired'].map((x) => `<option ${x === f ? 'selected' : ''} value="${x}">${{ all: 'All orders', pending: 'Pending', paid: 'Paid', rejected: 'Rejected', expired: 'Cancelled' }[x]}</option>`).join('')}</select></div></div>
+    <div class="panel">${orderTable(data || [])}</div>`;
+  $('#f').onchange = (e) => { V.orders.f = e.target.value; V.orders(); };
+  bindOrders();
+};
+
+V.licenses = async () => {
+  const s = V.licenses.s || '';
+  let q = sb.from('av_licenses').select('*').order('created_at', { ascending: false }).limit(300);
+  if (s) q = q.or(`key.ilike.%${s}%,email.ilike.%${s}%,note.ilike.%${s}%`);
+  const [{ data }, { data: devs }] = await Promise.all([q, sb.from('av_devices').select('license_id')]);
+  const cnt = (devs || []).reduce((a, d) => (d.license_id && (a[d.license_id] = (a[d.license_id] || 0) + 1), a), {});
+  $('#main').innerHTML = `<div class="head"><div><h2>Licenses</h2><p class="muted">Every key, who owns it and how many PCs use it.</p></div><div class="bar"><input id="s" placeholder="Search key, email or note" value="${esc(s)}"><button class="btn brass" id="newLic">Create License</button></div></div>
+  <div class="panel"><table class="t"><thead><tr><th>Key</th><th>Plan</th><th>Email</th><th>PCs</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody>${(data || []).map((l) => `<tr><td><span class="key" style="font-size:14px">${esc(l.key)}</span>${l.note ? `<div class="mono">${esc(l.note)}</div>` : ''}</td><td>${esc(l.plan_name || l.plan)}</td><td>${esc(l.email || '—')}</td><td>${cnt[l.id] || 0} / ${l.max_devices}</td><td>${l.expires_at ? fdate(l.expires_at) : 'Lifetime'}</td><td>${licStatus(l)}</td><td class="r"><button class="btn sm" data-ed="${l.id}">Manage</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">No licenses.</td></tr>'}</tbody></table></div>`;
+  $('#s').onkeydown = (e) => { if (e.key === 'Enter') { V.licenses.s = e.target.value.trim(); V.licenses(); } };
+  $('#newLic').onclick = createLicense;
+  $$('[data-ed]').forEach((b) => b.onclick = () => manageLicense((data || []).find((l) => l.id === b.dataset.ed)));
+};
+async function createLicense() {
+  const { data: plans } = await sb.from('av_plans').select('*').order('sort');
+  modal(`<h2>Create License</h2><p class="muted small" style="margin:4px 0 14px">For gifts, resellers, or customers who paid outside the app.</p><div class="grid">
+    <label>Plan<select id="cp">${(plans || []).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
+    <label>Customer email (optional)<input id="ce" type="email"></label>
+    <div class="g2"><label>PCs (optional)<input id="cd" type="number" min="1" placeholder="Plan default"></label><label>Days (optional)<input id="cy" type="number" min="1" placeholder="Plan default"></label></div>
+    <label>Note (only you see this)<input id="cn"></label></div>
+    <div class="acts"><button class="btn ghost" id="cx">Cancel</button><button class="btn brass" id="cc">Create Key</button></div>`);
+  $('#cx').onclick = close;
+  $('#cc').onclick = async () => {
+    const r = await sb.rpc('av_admin_create_license', { p_plan: $('#cp').value, p_email: $('#ce').value.trim(), p_devices: +$('#cd').value || null, p_days: +$('#cy').value || null, p_note: $('#cn').value.trim() || null });
+    if (!ok(r)) return;
+    modal(`<h2>License Created</h2><p class="key" style="font-size:26px;margin:16px 0">${esc(r.data.key)}</p><p class="muted small">Send this key to the customer. They paste it in BASTION under Premium.</p><div class="acts"><button class="btn" id="cpk">Copy Key</button><button class="btn brass" id="dn">Done</button></div>`);
+    $('#cpk').onclick = () => { navigator.clipboard.writeText(r.data.key); toast('Copied.', 'good'); };
+    $('#dn').onclick = () => { close(); go(tab); };
+  };
+}
+async function manageLicense(l) {
+  const { data: devs } = await sb.from('av_devices').select('*').eq('license_id', l.id);
+  modal(`<h2 class="key" style="font-size:22px">${esc(l.key)}</h2><p class="muted small" style="margin:4px 0 14px">${esc(l.plan_name || l.plan)}. ${l.expires_at ? 'Expires ' + fdate(l.expires_at) : 'Lifetime'}. ${licStatus(l)}</p>
+   <div class="grid"><label>Email<input id="le" value="${esc(l.email || '')}"></label><div class="g2"><label>Max PCs<input id="lm" type="number" min="1" value="${l.max_devices}"></label><label>Add days<input id="ld" type="number" min="1" placeholder="e.g. 30" ${l.expires_at ? '' : 'disabled'}></label></div>
+   <label>Message shown in the app<input id="lmsg" value="${esc(l.message || '')}" placeholder="e.g. Thanks for renewing!"></label><label>Note<input id="ln" value="${esc(l.note || '')}"></label></div>
+   <h3 style="margin:18px 0 6px">PCs Using This Key</h3>${(devs || []).length ? devs.map((d) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid rgba(120,156,255,.14)"><span class="small"><b>${esc(d.device_name || 'PC')}</b> <span class="muted">${esc(d.version || '')}, ${ago(d.last_seen)}</span></span><button class="btn sm ghost" data-un="${esc(d.machine_id)}">Remove</button></div>`).join('') : '<p class="muted small">Not activated on any PC yet.</p>'}
+   <div class="acts" style="justify-content:space-between"><button class="btn ${l.status === 'active' ? 'danger' : ''}" id="lr">${l.status === 'active' ? 'Revoke Key' : 'Restore Key'}</button><div style="display:flex;gap:10px"><button class="btn ghost" id="lx">Close</button><button class="btn brass" id="ls">Save</button></div></div>`);
+  $('#lx').onclick = close;
+  $$('[data-un]').forEach((b) => b.onclick = async () => { if (ok(await sb.from('av_devices').update({ license_id: null }).eq('machine_id', b.dataset.un))) { toast('PC removed from this key.', 'good'); manageLicense(l); } });
+  $('#lr').onclick = async () => { if (l.status === 'active' && !confirm('Revoke this key? Premium switches off on its PCs at their next check-in.')) return; if (ok(await sb.from('av_licenses').update({ status: l.status === 'active' ? 'revoked' : 'active' }).eq('id', l.id))) { close(); go(tab); } };
+  $('#ls').onclick = async () => {
+    if (!ok(await sb.from('av_licenses').update({ email: $('#le').value.trim() || null, max_devices: +$('#lm').value || 1, message: $('#lmsg').value.trim() || null, note: $('#ln').value.trim() || null }).eq('id', l.id))) return;
+    if (+$('#ld').value) { if (!ok(await sb.rpc('av_admin_extend', { p_license: l.id, p_days: +$('#ld').value }))) return; }
+    toast('Saved.', 'good'); close(); go(tab);
+  };
+}
+
+V.devices = async () => {
+  const s = V.devices.s || '';
+  let q = sb.from('av_devices').select('*, av_licenses(key, plan_name)').order('last_seen', { ascending: false }).limit(500);
+  if (s) q = q.or(`device_name.ilike.%${s}%,machine_id.ilike.%${s}%,ip.ilike.%${s}%`);
+  const { data } = await q;
+  $('#main').innerHTML = `<div class="head"><div><h2>Installed PCs</h2><p class="muted">Every computer running BASTION, free or Premium. Block a PC or send it a message.</p></div><div class="bar"><input id="s" placeholder="Search PC name, ID or IP" value="${esc(s)}"></div></div>
+  <div class="panel"><table class="t"><thead><tr><th>PC</th><th>Version</th><th>License</th><th>Scans / Threats</th><th>Last Seen</th><th></th></tr></thead><tbody>${(data || []).map((d) => `<tr><td><b>${esc(d.device_name || 'PC')}</b>${d.blocked ? ' <span class="chip red">Blocked</span>' : ''}<div class="mono">${esc(d.os || '')} ${esc(d.ip || '')}</div></td><td>${esc(d.version || '—')}</td><td>${d.av_licenses ? `<span class="chip gold">${esc(d.av_licenses.plan_name || 'Premium')}</span>` : '<span class="chip">Free</span>'}</td><td>${num(d.stats?.scans)} / ${num((d.stats?.threats || 0) + (d.stats?.blocked || 0))}</td><td>${ago(d.last_seen)}</td><td class="r" style="white-space:nowrap"><button class="btn sm" data-msg="${esc(d.machine_id)}">Message</button> <button class="btn sm ${d.blocked ? '' : 'danger'}" data-bl="${esc(d.machine_id)}" data-v="${d.blocked ? 0 : 1}">${d.blocked ? 'Unblock' : 'Block'}</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No installs yet.</td></tr>'}</tbody></table></div>`;
+  $('#s').onkeydown = (e) => { if (e.key === 'Enter') { V.devices.s = e.target.value.trim(); V.devices(); } };
+  $$('[data-bl]').forEach((b) => b.onclick = async () => { if (ok(await sb.from('av_devices').update({ blocked: b.dataset.v === '1' }).eq('machine_id', b.dataset.bl))) V.devices(); });
+  $$('[data-msg]').forEach((b) => b.onclick = () => { const d = data.find((x) => x.machine_id === b.dataset.msg); const m = prompt('Message shown inside BASTION on this PC (leave empty to clear):', d.message || ''); if (m === null) return; sb.from('av_devices').update({ message: m.trim() || null }).eq('machine_id', d.machine_id).then((r) => ok(r) && (toast('Message saved. It shows at the next check-in.', 'good'), V.devices())); });
+};
+
+V.detections = async () => {
+  const { data } = await sb.from('av_detections').select('*').order('created_at', { ascending: false }).limit(400);
+  $('#main').innerHTML = `<div class="head"><div><h2>Threat Map</h2><p class="muted">Threats your users' PCs caught. Promote a fingerprint to the cloud and every BASTION install blocks it within the hour.</p></div></div>
+  <div class="panel"><table class="t"><thead><tr><th>When</th><th>Threat</th><th>File</th><th>Engine</th><th>Fingerprint</th><th></th></tr></thead><tbody>${(data || []).map((d) => `<tr><td>${ftime(d.created_at)}</td><td><b style="color:#ffb4ab">${esc(d.name)}</b></td><td>${esc(d.file)}</td><td><span class="chip">${esc(d.engine)}</span></td><td class="mono">${d.sha256 ? esc(d.sha256.slice(0, 16)) + '…' : '—'}</td><td class="r">${d.sha256 && d.engine !== 'Signature' ? `<button class="btn sm" data-pr="${d.sha256}" data-n="${esc(d.name)}">Add to Cloud</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No detections yet.</td></tr>'}</tbody></table></div>`;
+  $$('[data-pr]').forEach((b) => b.onclick = async () => { if (ok(await sb.from('av_signatures').upsert({ sha256: b.dataset.pr, name: b.dataset.n.replace(/^Heur\./, 'Nexora.') }))) toast('Added. Every install picks it up at its next update.', 'good'); });
+};
+
+V.signatures = async () => {
+  const { data, count } = await sb.from('av_signatures').select('*', { count: 'exact' }).order('added_at', { ascending: false }).limit(200);
+  $('#main').innerHTML = `<div class="head"><div><h2>Cloud Signatures</h2><p class="muted">Fingerprints you push here reach every BASTION install. ${num(count)} in total.</p></div></div>
+  <div class="g2" style="align-items:start"><div class="panel"><h3>Add Fingerprints</h3><p class="muted small" style="margin:4px 0 10px">One per line: <span class="mono">sha256,Threat.Name</span>. The name is optional.</p><textarea id="bulk" rows="8" placeholder="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855,Trojan.Example"></textarea><button class="btn brass" style="margin-top:10px" id="add">Add to Cloud</button></div>
+  <div class="panel"><h3 style="margin-bottom:8px">Latest</h3><table class="t"><tbody>${(data || []).map((x) => `<tr><td class="mono">${esc(x.sha256.slice(0, 20))}…</td><td><b>${esc(x.name)}</b></td><td>${x.active ? '<span class="chip green">Live</span>' : '<span class="chip">Off</span>'}</td><td class="r"><button class="btn sm ghost" data-tg="${x.sha256}" data-v="${x.active ? 0 : 1}">${x.active ? 'Turn Off' : 'Turn On'}</button></td></tr>`).join('') || '<tr><td class="muted">None yet.</td></tr>'}</tbody></table></div></div>`;
+  $('#add').onclick = async () => {
+    const rows = $('#bulk').value.split(/\r?\n/).map((l) => l.trim().split(/[,\s]+/)).filter(([h]) => /^[a-f0-9]{64}$/i.test(h || '')).map(([h, n]) => ({ sha256: h.toLowerCase(), name: n || 'Malware.Nexora.Gen' }));
+    if (!rows.length) return toast('No valid SHA-256 fingerprints found.', 'bad');
+    if (ok(await sb.from('av_signatures').upsert(rows))) { toast(`${rows.length} fingerprint(s) added.`, 'good'); V.signatures(); }
+  };
+  $$('[data-tg]').forEach((b) => b.onclick = async () => { if (ok(await sb.from('av_signatures').update({ active: b.dataset.v === '1' }).eq('sha256', b.dataset.tg))) V.signatures(); });
+};
+
+V.plans = async () => {
+  const { data } = await sb.from('av_plans').select('*').order('sort');
+  $('#main').innerHTML = `<div class="head"><div><h2>Plans & Prices</h2><p class="muted">Changes show in the app and on the website within a minute.</p></div><button class="btn brass" id="sv">Save Changes</button></div>
+  <div class="panel"><table class="t"><thead><tr><th>Plan</th><th>Name</th><th>Days</th><th>PCs</th><th>Price USD</th><th>Price PKR</th><th>Best Value</th><th>On Sale</th></tr></thead><tbody>${(data || []).map((p) => `<tr data-id="${p.id}"><td class="mono">${p.id}</td><td><input data-k="name" value="${esc(p.name)}"></td><td><input data-k="days" type="number" value="${p.days ?? ''}" placeholder="Lifetime" style="width:100px"></td><td><input data-k="devices" type="number" min="1" value="${p.devices}" style="width:80px"></td><td><input data-k="price_usd" type="number" step="0.01" value="${p.price_usd}" style="width:110px"></td><td><input data-k="price_pkr" type="number" value="${p.price_pkr}" style="width:110px"></td><td><input data-k="best" type="checkbox" ${p.best ? 'checked' : ''} style="width:18px;height:18px"></td><td><input data-k="active" type="checkbox" ${p.active ? 'checked' : ''} style="width:18px;height:18px"></td></tr>`).join('')}</tbody></table></div>`;
+  $('#sv').onclick = async () => {
+    for (const tr of $$('tr[data-id]')) {
+      const row = {}; $$('[data-k]', tr).forEach((i) => { const k = i.dataset.k; row[k] = i.type === 'checkbox' ? i.checked : i.type === 'number' ? (i.value === '' ? null : +i.value) : i.value; });
+      if (!ok(await sb.from('av_plans').update(row).eq('id', tr.dataset.id))) return;
+    }
+    toast('Prices saved.', 'good');
+  };
+};
+
+V.settings = async () => {
+  const { data: s } = await sb.from('av_settings').select('*').eq('id', 1).single();
+  const g = s.gateways || {}, m = s.manual || {};
+  $('#main').innerHTML = `<div class="head"><div><h2>Settings</h2><p class="muted">Payment methods, app updates and announcements.</p></div><button class="btn brass" id="sv">Save Settings</button></div>
+  <div class="g2" style="align-items:start"><div class="panel"><h3 style="margin-bottom:12px">Payment Methods</h3><div class="grid">
+    ${[['stripe', 'Card (Stripe)'], ['nowpayments', 'USDT / Crypto (NOWPayments)'], ['manual', 'JazzCash / Easypaisa / Bank']].map(([k, n]) => `<label style="display:flex;gap:10px;align-items:center;color:var(--chalk)"><input type="checkbox" data-g="${k}" ${g[k] ? 'checked' : ''} style="width:18px;height:18px"> ${n}</label>`).join('')}
+    <label>JazzCash number and name<input id="mj" value="${esc(m.jazzcash || '')}"></label><label>Easypaisa number and name<input id="me" value="${esc(m.easypaisa || '')}"></label><label>Bank, title and IBAN<input id="mb" value="${esc(m.bank || '')}"></label>
+    <p class="muted small">Card and crypto only appear to customers once their secret keys are added in Supabase (Edge Functions, Secrets).</p></div></div>
+  <div class="panel"><h3 style="margin-bottom:12px">App</h3><div class="grid">
+    <label>Latest version<input id="lv" value="${esc(s.latest_version || '')}" placeholder="1.0.0"></label>
+    <label>Download link for updates<input id="du" value="${esc(s.download_url || '')}"></label>
+    <label>Free trial length (days)<input id="td" type="number" min="1" value="${s.trial_days}"></label>
+    <label>Announcement on every PC's home screen<textarea id="an" placeholder="Leave empty for none">${esc(s.announcement || '')}</textarea></label></div></div></div>`;
+  $('#sv').onclick = async () => {
+    const gateways = {}; $$('[data-g]').forEach((c) => gateways[c.dataset.g] = c.checked);
+    if (ok(await sb.from('av_settings').update({ gateways, manual: { jazzcash: $('#mj').value.trim(), easypaisa: $('#me').value.trim(), bank: $('#mb').value.trim() }, latest_version: $('#lv').value.trim() || null, download_url: $('#du').value.trim() || null, trial_days: +$('#td').value || 7, announcement: $('#an').value.trim() || null, updated_at: new Date().toISOString() }).eq('id', 1))) toast('Settings saved.', 'good');
+  };
+};
+
+boot();
+</script>
+</body>
+</html>
