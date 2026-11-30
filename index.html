@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BASTION Antivirus for Windows</title>
+<meta name="description" content="BASTION guards your Windows PC with real-time protection, ransomware and web shields, and two scan engines. Free to start.">
+<link rel="icon" href="icon.svg"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="site.css">
+<style>
+.hero { display: grid; grid-template-columns: 1.1fr .9fr; gap: 40px; align-items: center; padding: 60px 0 40px; }
+.hero p.lead { font-size: 19px; color: var(--ash); max-width: 44ch; margin: 22px 0 30px; }
+.rampart { position: relative; aspect-ratio: 1; width: 100%; max-width: 540px; margin-left: auto; }
+.rampart svg { width: 100%; height: 100%; }
+.rampart .crenel { transform-origin: 230px 230px; animation: turn 40s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+.rampart .core { position: absolute; inset: 24%; border-radius: 50%; display: grid; place-items: center; text-align: center; background: radial-gradient(circle at 50% 35%, #232b37, #151a21 70%); border: 1px solid var(--seam); }
+.rampart .core b { font-family: var(--display); font-size: 40px; font-weight: 800; display: block; line-height: 1; }
+.feat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--seam); border: 1px solid var(--seam); border-radius: 20px; overflow: hidden; margin-top: 30px; }
+.feat div { background: var(--iron); padding: 24px; }
+.feat p { color: var(--ash); font-size: 14px; margin-top: 6px; }
+.plans { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 26px; }
+.plan { background: var(--iron); border: 1px solid var(--seam); border-radius: 20px; padding: 24px 20px; position: relative; }
+.plan.best { border-color: var(--brass); }
+.plan .tag { position: absolute; top: -11px; left: 18px; background: var(--brass); color: var(--ink); font-weight: 800; font-size: 11.5px; padding: 3px 10px; border-radius: 20px; }
+.plan .price { font-family: var(--display); font-weight: 800; font-size: 46px; line-height: 1.05; margin: 6px 0 2px; }
+.engines { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 26px; }
+section { margin-top: 90px; }
+@media (max-width: 900px) { .hero, .engines { grid-template-columns: 1fr; } .feat { grid-template-columns: 1fr; } .plans { grid-template-columns: 1fr 1fr; } .rampart { margin: 0 auto; max-width: 340px; } }
+@media (prefers-reduced-motion: reduce) { .rampart .crenel { animation: none; } }
+</style>
+</head>
+<body>
+<div class="wrap top"><a href="index.html" class="wordmark" aria-label="BASTION">BAST<span class="tower"></span>ON</a>
+  <nav><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="account.html">My Account</a><a class="btn brass sm" id="dl1" href="#">Download Free</a></nav></div>
+
+<div class="wrap hero">
+  <div>
+    <h1>A Guard That Never Leaves Your PC.</h1>
+    <p class="lead">BASTION checks every file the moment it lands, blocks dangerous websites and stops ransomware before it can lock your work. Free to start, Premium from $1.99 a month.</p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap"><a class="btn brass lg" id="dl2" href="#">Download for Windows</a><a class="btn lg" href="#pricing">See Premium Plans</a></div>
+    <p class="muted small" style="margin-top:14px">Windows 10 and 11, 64-bit. No account needed for the free version.</p>
+  </div>
+  <div class="rampart" aria-hidden="true">
+    <svg viewBox="0 0 460 460"><circle class="crenel" cx="230" cy="230" r="210" fill="none" stroke="#39e1f0" stroke-opacity=".35" stroke-width="8" stroke-dasharray="22.9 13.7"/><circle cx="230" cy="230" r="196" fill="none" stroke="#39e1f0" stroke-opacity=".25" stroke-width="2"/><circle cx="230" cy="230" r="180" fill="none" stroke="rgba(120,156,255,.14)" stroke-width="6"/></svg>
+    <div id="hero3d" style="position:absolute;inset:0"></div><div class="chip green" style="position:absolute;left:50%;bottom:6%;transform:translateX(-50%);height:30px;padding:0 14px">Real-Time Protection On</div>
+  </div>
+</div>
+
+<section class="wrap" id="features">
+  <h2>Every Way In, Guarded.</h2>
+  <div class="feat">
+    <div><h3>Real-Time Protection</h3><p>Downloads, Desktop, Documents, Temp and Startup are watched. A dangerous file is locked away before it can run.</p></div>
+    <div><h3>Ransomware Shield</h3><p>Hidden decoy files raise the alarm the second something starts encrypting, and the Windows folder lock keeps your documents safe.</p></div>
+    <div><h3>Web Shield</h3><p>Tens of thousands of live malware and phishing sites are blocked for every browser on the PC.</p></div>
+    <div><h3>USB Guard</h3><p>Pen drives and external disks are scanned the moment they are plugged in, and USB AutoRun is switched off.</p></div>
+    <div><h3>Encrypted Quarantine</h3><p>Threats are sealed with AES-256 so they can never run, and you can restore anything with one click.</p></div>
+    <div><h3>Security Checkup</h3><p>Finds weak Windows settings, like an open Remote Desktop or old SMBv1 sharing, and fixes them in one click.</p></div>
+  </div>
+  <div class="engines">
+    <div class="panel"><h3>Engine One: Fingerprints</h3><p class="muted" style="margin-top:6px">BASTION matches files against known malware fingerprints, pulled from the abuse.ch MalwareBazaar feed every few hours and from the NEXORA threat cloud.</p></div>
+    <div class="panel"><h3>Engine Two: Behavior</h3><p class="muted" style="margin-top:6px">New malware has no fingerprint yet, so BASTION also reads what a file is built to do: inject code, log keys, delete backups, hide PowerShell. Deep Scan adds the Microsoft Defender engine as a third opinion.</p></div>
+  </div>
+</section>
+
+<section class="wrap" id="pricing">
+  <h2>Pick Your Premium Plan.</h2>
+  <p class="muted" style="margin-top:8px">Every plan has every Premium shield. Longer plans cover more PCs. Pay by card, USDT, JazzCash or Easypaisa.</p>
+  <div class="plans" id="plans"></div>
+</section>
+
+<div id="footer"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script><script src="common.js"></script>
+<script type="module" src="hero3d.js"></script>
+<script>
+$('#footer').innerHTML = footer();
+const m3d = () => { window.Hero3D.mount($('#hero3d')); window.Hero3D.set('#34E0A1', false); };
+window.Hero3D ? m3d() : addEventListener('hero3d-ready', m3d, { once: true });
+['#dl1', '#dl2'].forEach((s) => $(s).href = CFG.DOWNLOAD_URL);
+const DEFAULT = [{ id: 'month', name: '1 Month', days: 30, devices: 1, price_usd: 1.99, price_pkr: 499 }, { id: 'quarter', name: '3 Months', days: 90, devices: 1, price_usd: 4.99, price_pkr: 1299 }, { id: 'year', name: '1 Year', days: 365, devices: 3, price_usd: 14.99, price_pkr: 3999, best: true }, { id: 'lifetime', name: 'Lifetime', days: null, devices: 5, price_usd: 34.99, price_pkr: 9999 }];
+function render(plans) {
+  $('#plans').innerHTML = plans.map((p) => `<div class="plan ${p.best ? 'best' : ''}">${p.best ? '<span class="tag">Best Value</span>' : ''}<div class="muted" style="font-weight:700">${esc(p.name)}</div><div class="price">$${Number(p.price_usd).toFixed(2)}</div><div class="muted small">Rs ${num(p.price_pkr)}. ${p.devices} PC${p.devices > 1 ? 's' : ''}. ${p.days ? (p.days === 30 ? 'Billed once for 30 days.' : `Covers ${p.days} days.`) : 'Pay once, keep forever.'}</div><a class="btn ${p.best ? 'brass' : ''}" style="width:100%;margin-top:18px" href="account.html?plan=${p.id}">Get ${esc(p.name)}</a></div>`).join('');
+}
+render(DEFAULT);
+api('plans').then((r) => r.plans && r.plans.length && render(r.plans)).catch(() => {});
+</script>
+</body>
+</html>
