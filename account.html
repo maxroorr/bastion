@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Account · BASTION</title>
+<link rel="icon" href="icon.svg"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="site.css">
+<style>
+.auth { max-width: 420px; margin: 70px auto; }
+.cols { display: grid; grid-template-columns: 1.3fr 1fr; gap: 18px; align-items: start; margin-top: 24px; }
+.lic { border: 1px solid rgba(120,190,255,.32); background: linear-gradient(150deg, rgba(61,123,255,.35), rgba(14,22,44,.8) 60%); border-radius: 18px; padding: 20px; margin-bottom: 14px; }
+.plans { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+.opt { border: 1px solid var(--seam); background: var(--basalt); border-radius: 12px; padding: 12px 14px; text-align: left; cursor: pointer; }
+.opt.sel { border-color: var(--brass); box-shadow: 0 0 0 1px var(--brass) inset; }
+.opt b { display: block; } .opt span { color: var(--ash); font-size: 13px; }
+.ready { border: 1px solid #24503b; background: #13261d; border-radius: 18px; padding: 22px; margin-top: 20px; }
+@media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap top"><a href="index.html" class="wordmark" aria-label="BASTION">BAST<span class="tower"></span>ON</a><nav><a href="index.html#pricing">Pricing</a><a href="#" id="out" style="display:none">Sign Out</a></nav></div>
+<div class="wrap" id="app"></div>
+<div id="footer"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script><script src="common.js"></script>
+<script>
+$('#footer').innerHTML = footer();
+const qs = new URLSearchParams(location.search);
+let cfg = null, pick = { plan: qs.get('plan') || 'year', gateway: null, renew: null }, cur = 'USD';
+
+function authView(mode = 'in') {
+  $('#out').style.display = 'none';
+  $('#app').innerHTML = `<div class="auth panel"><h2>${mode === 'in' ? 'Sign In' : 'Create Account'}</h2><p class="muted" style="margin:6px 0 18px">${mode === 'in' ? 'See your license keys, PCs and payments.' : 'Use the same email you paid with and your keys appear automatically.'}</p>
+    <div class="grid"><label>Email<input type="email" id="em" autocomplete="email"></label><label>Password<input type="password" id="pw" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}"></label>
+    <button class="btn brass" id="go">${mode === 'in' ? 'Sign In' : 'Create Account'}</button><button class="btn ghost" id="magic">Email Me a Sign-In Link</button></div>
+    <p class="small muted" style="margin-top:16px;text-align:center">${mode === 'in' ? 'New here? <a href="#" id="sw">Create an account</a>' : 'Already have an account? <a href="#" id="sw">Sign in</a>'}</p></div>`;
+  $('#sw').onclick = (e) => { e.preventDefault(); authView(mode === 'in' ? 'up' : 'in'); };
+  $('#go').onclick = async () => {
+    const email = $('#em').value.trim(), password = $('#pw').value;
+    if (!email || password.length < 6) return toast('Enter your email and a password of at least 6 characters.', 'bad');
+    const r = mode === 'in' ? await sb.auth.signInWithPassword({ email, password }) : await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.href } });
+    if (r.error) return toast(esc(r.error.message), 'bad');
+    if (mode === 'up' && !r.data.session) return toast('Check your inbox to confirm your email, then sign in.', 'good');
+    dashboard();
+  };
+  $('#magic').onclick = async () => {
+    const email = $('#em').value.trim(); if (!email) return toast('Enter your email first.', 'bad');
+    const r = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.href } });
+    toast(r.error ? esc(r.error.message) : 'Sign-in link sent. Check your inbox.', r.error ? 'bad' : 'good');
+  };
+}
+
+async function dashboard() {
+  $('#out').style.display = '';
+  $('#app').innerHTML = '<p class="muted" style="margin-top:60px">Loading your account…</p>';
+  let me; try { [me, cfg] = await Promise.all([api('my'), cfg || api('plans')]); } catch (e) { toast(esc(e.message), 'bad'); return authView(); }
+  const devs = (id) => me.devices.filter((d) => d.license_id === id);
+  $('#app').innerHTML = `<div style="margin-top:30px"><h2>My Account</h2><p class="muted" style="margin-top:4px">Signed in as ${esc(me.email)}</p></div>
+  <div id="paidbox"></div>
+  <div class="cols"><div>
+    <div class="panel"><h3 style="margin-bottom:12px">License Keys</h3>${me.licenses.length ? me.licenses.map((l) => `<div class="lic"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span class="key">${esc(l.key)}</span>${licStatus(l)}</div>
+      <p class="muted small" style="margin:6px 0 10px">${esc(l.plan_name || l.plan)}. ${l.expires_at ? 'Valid until ' + fdate(l.expires_at) : 'Never expires'}. Used on ${devs(l.id).length} of ${l.max_devices} PCs.</p>
+      ${devs(l.id).map((d) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid rgba(120,156,255,.16)"><span class="small"><b>${esc(d.device_name || 'PC')}</b> <span class="muted">${esc(d.os || '')}, ${ago(d.last_seen)}</span></span><button class="btn sm ghost" data-rel="${esc(d.machine_id)}" data-lic="${l.id}">Remove PC</button></div>`).join('')}
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn sm" data-copy="${esc(l.key)}">Copy Key</button>${l.expires_at ? `<button class="btn sm brass" data-renew="${esc(l.key)}">Renew</button>` : ''}</div></div>`).join('') : '<p class="muted">You have no license yet. Pick a plan on the right. Your key appears here as soon as the payment is confirmed.</p>'}</div>
+    <div class="panel" style="margin-top:16px"><h3 style="margin-bottom:8px">Payments</h3>${me.orders.length ? `<table class="t"><thead><tr><th>Date</th><th>Plan</th><th>Method</th><th>Status</th><th class="r">Amount</th></tr></thead><tbody>${me.orders.map((o) => `<tr><td>${fdate(o.created_at)}</td><td>${esc(o.plan)}</td><td>${GATEWAY[o.gateway] || o.gateway}</td><td>${{ paid: '<span class="chip green">Paid</span>', pending: '<span class="chip amber">Checking</span>', rejected: '<span class="chip red">Rejected</span>', expired: '<span class="chip">Cancelled</span>' }[o.status]}</td><td class="r"><b>${money(o.amount, o.currency)}</b></td></tr>`).join('')}</tbody></table>` : '<p class="muted">No payments yet.</p>'}</div>
+  </div><div class="panel" id="buy"></div></div>`;
+  $$('[data-copy]').forEach((b) => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); toast('Key copied.', 'good'); });
+  $$('[data-renew]').forEach((b) => b.onclick = () => { pick.renew = b.dataset.renew; renderBuy(); $('#buy').scrollIntoView({ behavior: 'smooth' }); });
+  $$('[data-rel]').forEach((b) => b.onclick = async () => { if (!confirm('Remove this PC from the license? You can activate the key on another PC.')) return; await api('release-device', { license_id: b.dataset.lic, machine_id: b.dataset.rel }); dashboard(); });
+  renderBuy();
+  if (qs.get('paid')) waitPaid(qs.get('paid'));
+}
+
+function renderBuy() {
+  const plans = cfg.plans, g = cfg.gateways || {};
+  const p = plans.find((x) => x.id === pick.plan) || plans[0]; pick.plan = p.id;
+  const amt = pick.gateway === 'manual' ? money(p.price_pkr, 'PKR') : pick.gateway === 'nowpayments' ? money(p.price_usd, 'USD') : money(cur === 'PKR' ? p.price_pkr : p.price_usd, cur);
+  const m = cfg.manual || {};
+  $('#buy').innerHTML = `<h3>${pick.renew ? 'Renew License' : 'Buy Premium'}</h3><p class="muted small" style="margin:4px 0 0">${pick.renew ? `Adds time to <b>${esc(pick.renew)}</b>. Unused days are kept.` : 'Your key is created automatically after payment.'}</p>
+    <div class="plans">${plans.map((x) => `<button class="opt ${x.id === p.id ? 'sel' : ''}" data-p="${x.id}"><b>${esc(x.name)}</b><span>${money(cur === 'PKR' ? x.price_pkr : x.price_usd, cur)}, ${x.devices} PC${x.devices > 1 ? 's' : ''}</span></button>`).join('')}</div>
+    <div style="display:flex;gap:8px;margin-bottom:12px"><button class="btn sm ${cur === 'USD' ? 'brass' : ''}" data-c="USD">USD</button><button class="btn sm ${cur === 'PKR' ? 'brass' : ''}" data-c="PKR">PKR</button></div>
+    <div class="grid" style="gap:8px">${g.stripe ? `<button class="opt ${pick.gateway === 'stripe' ? 'sel' : ''}" data-g="stripe"><b>Debit / Credit Card</b><span>Instant</span></button>` : ''}${g.nowpayments ? `<button class="opt ${pick.gateway === 'nowpayments' ? 'sel' : ''}" data-g="nowpayments"><b>USDT / Crypto</b><span>Instant after confirmation</span></button>` : ''}${g.manual ? `<button class="opt ${pick.gateway === 'manual' ? 'sel' : ''}" data-g="manual"><b>JazzCash / Easypaisa / Bank</b><span>Approved by our team</span></button>` : ''}</div>
+    ${pick.gateway === 'manual' ? `<div class="panel" style="background:var(--basalt);padding:14px;margin-top:12px"><b>Send ${money(p.price_pkr, 'PKR')} to:</b><p class="small" style="margin:6px 0 10px;line-height:1.8">${m.jazzcash ? `JazzCash: <b>${esc(m.jazzcash)}</b><br>` : ''}${m.easypaisa ? `Easypaisa: <b>${esc(m.easypaisa)}</b><br>` : ''}${m.bank ? `Bank: <b>${esc(m.bank)}</b>` : ''}</p><input id="tid" placeholder="Transaction ID from your receipt"></div>` : ''}
+    <button class="btn brass" style="width:100%;margin-top:16px" id="pay">${pick.gateway ? 'Pay ' + amt : 'Pick a Payment Method'}</button>`;
+  $$('[data-p]').forEach((b) => b.onclick = () => { pick.plan = b.dataset.p; renderBuy(); });
+  $$('[data-g]').forEach((b) => b.onclick = () => { pick.gateway = b.dataset.g; renderBuy(); });
+  $$('[data-c]').forEach((b) => b.onclick = () => { cur = b.dataset.c; renderBuy(); });
+  $('#pay').onclick = async () => {
+    if (!pick.gateway) return toast('Pick a payment method first.');
+    const tid = $('#tid')?.value.trim();
+    if (pick.gateway === 'manual' && !tid) return toast('Enter the transaction ID from your receipt.', 'bad');
+    $('#pay').disabled = true; $('#pay').textContent = 'Starting payment…';
+    try {
+      const r = await api('checkout', { plan: pick.plan, gateway: pick.gateway, currency: cur, tid, license_key: pick.renew || undefined });
+      if (r.pending) { toast('Thank you! We are checking your payment. Your key appears here once approved.', 'good'); dashboard(); }
+      else location.href = r.payment_url;
+    } catch (e) { toast(esc(e.message), 'bad'); $('#pay').disabled = false; renderBuy(); }
+  };
+}
+
+async function waitPaid(id) {
+  $('#paidbox').innerHTML = '<div class="panel" style="margin-top:18px"><b>Confirming your payment…</b><p class="muted small">This usually takes a few seconds. Crypto can take a few minutes. Keep this page open.</p></div>';
+  for (let i = 0; i < 120; i++) {
+    try {
+      const r = await api('order-status', { order_id: id });
+      if (r.status === 'paid' && r.license) {
+        $('#paidbox').innerHTML = `<div class="ready"><h2 style="font-size:30px">Payment received. Your license is ready.</h2><p class="muted" style="margin:6px 0 12px">If you bought inside the app, Premium is already on. Otherwise open BASTION, go to Premium, paste this key and press Activate.</p><span class="key" style="font-size:24px">${esc(r.license.key)}</span></div>`;
+        history.replaceState(null, '', 'account.html'); setTimeout(dashboard, 4000); return;
+      }
+      if (r.status === 'expired' || r.status === 'rejected') { $('#paidbox').innerHTML = '<div class="panel" style="margin-top:18px">This payment was not completed.</div>'; return; }
+    } catch {}
+    await new Promise((res) => setTimeout(res, 5000));
+  }
+}
+
+$('#out').onclick = async (e) => { e.preventDefault(); await sb.auth.signOut(); authView(); };
+sb.auth.getSession().then(({ data }) => data.session ? dashboard() : authView());
+sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' && !$('#buy')) dashboard(); });
+</script>
+</body>
+</html>
